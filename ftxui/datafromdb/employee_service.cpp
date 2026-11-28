@@ -283,7 +283,7 @@ Result<int> update_employee_name(
 
     } catch (const Firebird::FbException& e) {
         // Извлекаем человекочитаемое сообщение об ошибке из статуса Firebird
-        char err_buf[512];
+        char  err_buf[512] = {0};
         master->getUtilInterface()->formatStatus(err_buf, sizeof(err_buf), e.getStatus());
 
         // if (tra) {
@@ -388,7 +388,6 @@ Result<Employee> get_employee_details_new(int employee_id) {
 
     if (!att || !status.get()) return Result<Employee>{false, "No connect", emp};
 
-    FbTransactionGuard tra(att->startTransaction(status.get(), 0, nullptr), master);
     Firebird::IResultSet* rs = nullptr;
 
     try {
@@ -397,7 +396,6 @@ Result<Employee> get_employee_details_new(int employee_id) {
         EmployeeIdIn in(status.get(), master);
         EmployeeCardOut out(status.get(), master);
         in.clear();
-        out.clear();
         in->id = employee_id;
 
         const char* sql =
@@ -439,21 +437,6 @@ Result<Employee> get_employee_details_new(int employee_id) {
 
             // Читаем BLOB (PHOTO), если он не NULL
             if (!out->photoNull) {
-
-
-                // ISC_QUAD* blobId = reinterpret_cast<ISC_QUAD*>(buffer.data() + meta->getOffset(&wrappedStatus, 6));
-                // Firebird::IBlob* blob = att->openBlob(&wrappedStatus, tra, blobId, 0, nullptr);
-
-                // std::vector<uint8_t> segmentBuffer(32767);
-                // unsigned int bytesRead = 0;
-                // int fetchResult;
-                // while ((fetchResult = blob->getSegment(&wrappedStatus, segmentBuffer.size(), segmentBuffer.data(), &bytesRead)) == Firebird::IStatus::RESULT_OK || status->getState() == 0) {
-                //     if (bytesRead > 0) emp.photo.insert(emp.photo.end(), segmentBuffer.begin(), segmentBuffer.begin() + bytesRead);
-                //     if (fetchResult != Firebird::IStatus::RESULT_OK) break;
-                // }
-                // blob->close(&wrappedStatus);
-
-
                 emp.hasPhoto = true;
                 FbPtr<Firebird::IBlob> blob(
                     att->openBlob(status.get(), tra.get(), &out->photo, 0, nullptr));
@@ -607,7 +590,44 @@ Result<int> update_employee(const Employee& emp) {
         }
     } catch (const Firebird::FbException& e) {
         // Извлекаем человекочитаемое сообщение об ошибке из статуса Firebird
-        char err_buf[512];
+        char  err_buf[512] = {0};
+        master->getUtilInterface()->formatStatus(err_buf, sizeof(err_buf), e.getStatus());
+        return Result<int>{false, err_buf, 0};
+    }
+}
+
+Result<int> delete_employee(int employee_id) {
+
+    auto att = DBManager::getAttachment();
+    auto master = DBManager::getMaster();
+
+    if (!att || !master) return Result<int>{false, "No connect", 0};
+
+    FbStatus status(master);
+    // IUtil* util = master->getUtilInterface();
+
+    try {
+        // tra = attachment->startTransaction(&status, 0, nullptr);
+        // Транзакция сама сделает rollback и release, если вылетит исключение до commit()
+        FbTransactionGuard tra(att->startTransaction(status.get(), 0, nullptr), master);
+
+        // Создаем экземпляры сообщений (они сами выделяют буфер и строят метаданные)
+        EmployeeIdIn in(status.get(), master);
+
+        // Очищаем буферы (обнуляет флаги NULL)
+        in.clear();
+        in->id = employee_id;
+
+        // Выполняем процедуру (1 входной параметр)
+        att->execute(status.get(), tra.get(), 0,
+                     "EXECUTE PROCEDURE M_EMPLOYEES_D(?)",
+                     SQL_DIALECT_V6,
+                     in.getMetadata(), in.getData(), 0, 0);
+        tra.commit(status.get());
+        return Result<int>{true, "Ok", 0};
+    } catch (const Firebird::FbException& e) {
+        // Извлекаем человекочитаемое сообщение об ошибке из статуса Firebird
+        char err_buf[512] = {0};
         master->getUtilInterface()->formatStatus(err_buf, sizeof(err_buf), e.getStatus());
         return Result<int>{false, err_buf, 0};
     }

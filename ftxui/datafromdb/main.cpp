@@ -11,6 +11,7 @@
 #include "photo_viewer.h"
 #include "file_picker.h"
 #include "cursor_streambuf.h"
+#include "messagebox.h"
 
 #include <algorithm>
 #include <cctype>
@@ -67,11 +68,38 @@ int main() {
     std::vector<size_t> filtered_indices;
     bool show_file_picker = false;
     bool photo_changed = false;
+    bool show_msg = false;
+    std::string title;
+    std::string msg;
+    std::function<void()> rebuild_table;
+    MessageBox msg_box([&] { show_msg=false;
+                             if (!filtered_indices.empty()) {
+                                size_t real_idx = filtered_indices[selected];
+                                auto [ok, error, value] = delete_employee(employees[real_idx].id);
+                                if(ok)
+                                {
+                                    employees.erase(employees.begin() + real_idx);
+                                    rebuild_table();
+                                }
+                                else
+                                {
+                                    show_msg=true;
+                                    size_t real_idx = filtered_indices[selected];
+                                    msg_box.show("Удаление",
+                                                 "Не удалось удалить " + employees[real_idx].lastName + " " + employees[real_idx].firstName +
+                                                     " " + employees[real_idx].middleName + "\n" + error,
+                                                 MessageBoxButtons::RetryCancel,
+                                                 MessageType::Error);
+                                }
+                             }
+                           },
+                       [&] { show_msg=false; }
+                      );
 
     auto rows_container = Container::Vertical({}, &selected);
 
     // Функция пересборки видимых строк при изменении строки поиска
-    auto rebuild_table = [&] {
+    rebuild_table = [&] {
         rows_container->DetachAllChildren();
         filtered_indices.clear();
         selected = 0;
@@ -214,9 +242,13 @@ int main() {
         return state.element;
     };
 
-    auto input_last_name  = Input(&edit_last_name, "Введите фамилию", input_opt);
-    auto input_first_name = Input(&edit_first_name, "Введите имя", input_opt);
-    auto input_middle_name = Input(&edit_middle_name, "Введите отчество", input_opt);
+    // auto input_last_name  = Input(&edit_last_name, "Введите фамилию", input_opt);
+    // auto input_first_name = Input(&edit_first_name, "Введите имя", input_opt);
+    // auto input_middle_name = Input(&edit_middle_name, "Введите отчество", input_opt);
+
+    auto input_last_name  = Input(&current_details.lastName, "Введите фамилию", input_opt);
+    auto input_first_name = Input(&current_details.firstName, "Введите имя", input_opt);
+    auto input_middle_name = Input(&current_details.middleName, "Введите отчество", input_opt);
 
     // 2. Кнопки действий
     ButtonOption btn_opt;
@@ -230,50 +262,55 @@ int main() {
 
     auto btn_save = Button(" [ Сохранить ] ", [&] {
         // Распаковка полей (фича C++17)
-        auto [ok, error, value] = update_employee_name(current_details.id, edit_last_name, edit_first_name, edit_middle_name);
-        if (ok) {
-            if(new_record)
-            {
-                size_t real_idx = employees.size()-1;
-                employees[real_idx].lastName = edit_last_name;
-                employees[real_idx].firstName = edit_first_name;
-                employees[real_idx].middleName = edit_middle_name;
-                if (photo_changed)
-                {
-                    update_employee_photo(employees[real_idx].id, employees[real_idx].photo);
-                    employees[real_idx].hasPhoto = true;
-                }
-                show_card = false;
-                current_details.photo.clear();
-            }
-            else{
-                // Обновляем данные в открытой карточке и в списке таблицы на экране
-                current_details.lastName = edit_last_name;
-                current_details.firstName = edit_first_name;
-                current_details.middleName = edit_middle_name;
-
-                size_t real_idx = filtered_indices[selected];
-                employees[real_idx].lastName = edit_last_name;
-                employees[real_idx].firstName = edit_first_name;
-                employees[real_idx].middleName = edit_middle_name;
-                if (photo_changed)
-                {
-                    update_employee_photo(current_details.id, current_details.photo);
-                    employees[real_idx].hasPhoto = current_details.hasPhoto;
-                }
-                show_card = false;
-                current_details.photo.clear();
-            }
-        } else {
+        status_message.clear();
+        auto [ok, error, value] = update_employee(current_details);
+        if (!ok) {
+            // Карточка остаётся открытой, new_record НЕ трогаем, чтобы повторное сохранение сработало как INSERT
             status_message = error;
+            return;
         }
+
+        if (new_record) {
+            current_details.id = value;
+            current_details.hasPhoto = false;
+            employees.push_back(current_details);
+
+            search_query.clear();
+            last_search_query.clear();
+            rebuild_table();
+
+            selected = static_cast<int>(filtered_indices.size()) - 1;
+            rows_container->TakeFocus();
+            new_record = false; // Запись уже в БД и в списке — теперь это обычная существующая запись
+        } else {
+            size_t real_idx = filtered_indices[selected];
+            employees[real_idx].lastName = current_details.lastName;
+            employees[real_idx].firstName = current_details.firstName;
+            employees[real_idx].middleName = current_details.middleName;
+        }
+
+        // Если меняли фото — сохраняем его отдельно
+        if (photo_changed) {
+            auto [photo_ok, photo_err, _] = update_employee_photo(current_details.id, current_details.photo);
+            if (photo_ok) {
+                size_t real_idx = filtered_indices[selected];
+                employees[real_idx].hasPhoto = current_details.hasPhoto;
+                photo_changed = false;
+            } else {
+                // Оставляем карточку открытой, чтобы пользователь увидел ошибку загрузки фото
+                status_message = photo_err;
+                return;
+            }
+        }
+
+        current_details.photo.clear();
+        show_card = false;
     },btn_opt);
 
     auto btn_cancel = Button(" [ Отмена ] ", [&] {
-        if(new_record)
-            employees.pop_back();
         show_card = false;
         current_details.photo.clear();
+        new_record = false;
     },btn_opt);
 
     auto btn_change_photo = Button(" [ Изменить фото ] ", [&] { show_file_picker = true; }, btn_opt);
@@ -350,6 +387,7 @@ int main() {
         if (event == Event::Escape) {
             show_card = false;
             current_details.photo.clear();
+            new_record = false;
             return true;
         }
 
@@ -461,13 +499,24 @@ int main() {
             return true;
         }
         if (event == AltReturn) {
+            current_details = {};
+            current_photo_element = render_employee_photo({}); // Или text("Нет фото") | center
+            status_message.clear();
+            input_last_name->TakeFocus();
+            photo_changed = false;
             new_record = true;
-            Employee emp;
-            edit_last_name = emp.lastName;
-            edit_first_name = emp.firstName;
-            edit_middle_name = emp.middleName;
+            show_card = true;
+            return true;
+        }
 
-
+        if (event == Event::Delete && !filtered_indices.empty()) {
+            // Ссылка на переменные title и msg передалась в конструкторе MessageBox в вёрстку окна
+            size_t real_idx = filtered_indices[selected];
+            msg_box.show("Удаление",
+                         "Удалить " + employees[real_idx].lastName + " " + employees[real_idx].firstName + " " + employees[real_idx].middleName + "?",
+                         MessageBoxButtons::YesNo,
+                         MessageType::Error);
+            show_msg =true;
             return true;
         }
 
@@ -494,7 +543,10 @@ int main() {
             fast_buf.allow_cursor = input_last_name->Focused() ||
                                     input_first_name->Focused() ||
                                     input_middle_name->Focused();
-        } else {
+        } else if (show_msg) {
+            fast_buf.allow_cursor = false;
+        }
+        else {
             fast_buf.allow_cursor = search_input->Focused();
         }
 #endif
@@ -510,8 +562,11 @@ int main() {
         if (show_file_picker) {
             document = dbox({document, file_picker_modal->Render()});
         }
+
         return document;
     });
+
+    root_component |= ftxui::Modal(msg_box.get_component(), &show_msg);
 
     // auto root_component = table_with_events;
     // root_component |= ftxui::Modal(card_modal, &show_card);
@@ -519,6 +574,7 @@ int main() {
 
     // Маршрутизируем события в карточку, если она открыта, иначе — в таблицу
     auto app = CatchEvent(root_component, [&](Event event) {
+        if (show_msg) return root_component->OnEvent(event); // <-- Передаём события в Modal
         if (show_file_picker) return file_picker_modal->OnEvent(event);
         if (show_card) {
             return card_modal->OnEvent(event);

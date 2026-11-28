@@ -44,6 +44,9 @@ add_executable(datafromdb main.cpp db_manager.h db_manager.cpp
   file_picker.h
   file_picker.cpp
   cursor_streambuf.h
+
+
+  messagebox.h messagebox.cpp
 )
 
 target_include_directories(datafromdb PRIVATE ${stb_SOURCE_DIR})

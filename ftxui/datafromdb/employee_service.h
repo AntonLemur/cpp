@@ -49,14 +49,11 @@ Result<int> update_employee_name(
 
 Result<int> update_employee_photo(int id, const std::vector<uint8_t>& photo_bytes);
 
-
-Result<int> update_employee(
-    int id,
-    const std::string& last_name,
-    const std::string& first_name,
-    const std::string& middle_name);
+Result<int> update_employee(const Employee& emp);
 
 Result<Employee> get_employee_details_new(int employee_id);
+
+Result<int> delete_employee(int employee_id);
 
 #endif // EMPLOYEE_SERVICE_H
 
