@@ -4,6 +4,7 @@
 #include <ftxui/component/component.hpp>
 #include <functional>
 #include <string>
+#undef MessageBox //из-за конфликта имён с системным заголовком Windows (в windows.h есть #define MessageBox MessageBoxW)
 
 enum class MessageType { Info, Warning, Error};
 enum class MessageBoxButtons { OK, OKCancel, YesNo, YesNoCancel, RetryCancel, AbortRetryIgnore };
