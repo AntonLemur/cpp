@@ -78,8 +78,13 @@ int main() {
                                 auto [ok, error, value] = delete_employee(employees[real_idx].id);
                                 if(ok)
                                 {
+                                    // Если запомнить int prev_selected = selected; перед rebuild_table(), то после удаления курсор останется ровно на следующей записи:
+                                    int prev_selected = selected;
                                     employees.erase(employees.begin() + real_idx);
                                     rebuild_table();
+                                    if (!filtered_indices.empty()) {
+                                        selected = std::min(prev_selected, static_cast<int>(filtered_indices.size()) - 1);
+                                    }
                                 }
                                 else
                                 {

@@ -5,6 +5,9 @@ project(datafromdb VERSION 1.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Выносим папку _deps на уровень выше папок Debug и Release
+set(FETCHCONTENT_BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/build/_deps" CACHE PATH "Shared FetchContent directory")
+
 # Подключаем модуль для автоматической загрузки библиотеки
 include(FetchContent)
 
